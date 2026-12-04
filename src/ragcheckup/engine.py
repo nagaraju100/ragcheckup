@@ -20,6 +20,7 @@ from ragcheckup.connectors.base import Connector, parse_uri
 from ragcheckup.connectors.jsonfile import JsonFileConnector
 from ragcheckup.models import (
     CheckResult,
+    CheckStatus,
     Chunk,
     ChunkSet,
     CorpusStats,
@@ -67,6 +68,16 @@ class Engine:
         self._bm25: BM25Retriever | None = None
         self._embedding_retriever: Any | None = None
 
+    @property
+    def chunks(self) -> list[Chunk]:
+        """Chunks loaded by :meth:`load` (empty before loading)."""
+        return self._chunks
+
+    @property
+    def vector_retriever(self) -> Any | None:
+        """Embedding retriever built by :meth:`load` when ``embed_model`` is set."""
+        return self._embedding_retriever
+
     def load(self) -> ChunkSet:
         """Load chunks from the source using the appropriate connector."""
         self._connector = self._create_connector(self.source)
@@ -111,19 +122,12 @@ class Engine:
         if scheme in ("chroma", "chroma+http"):
             try:
                 from ragcheckup.connectors.chroma import ChromaConnector
-                # Parse path: could be "persist_dir/collection" or just "collection"
-                if "/" in path:
-                    parts = path.split("/", 1)
-                    return ChromaConnector(
-                        persist_dir=parts[0] if scheme == "chroma" else None,
-                        collection_name=parts[1],
-                        http_url=source if scheme == "chroma+http" else None,
-                    )
-                else:
-                    return ChromaConnector(
-                        collection_name=path,
-                        http_url=source if scheme == "chroma+http" else None,
-                    )
+                if scheme == "chroma+http":
+                    return ChromaConnector(collection_name=path, http_url=source)
+                # Local: "persist/dir/collection" -> ("persist/dir", "collection");
+                # a bare "collection" uses Chroma's default persist directory.
+                persist_dir, _, collection = path.rpartition("/")
+                return ChromaConnector(persist_dir=persist_dir or None, collection_name=collection)
             except ImportError:
                 print("Warning: chromadb not installed. Install with: pip install 'ragcheckup[chroma]'")
                 return None
@@ -217,7 +221,7 @@ class Engine:
                     result = CheckResult(
                         check_id=check_id,
                         failure_mode=failure_mode,
-                        status="skipped",
+                        status=CheckStatus.SKIPPED,
                         skipped_reason="Retrieval checks require embedding model (not implemented in v0.1)",
                     )
 
@@ -225,7 +229,7 @@ class Engine:
                 result = CheckResult(
                     check_id=check_id,
                     failure_mode=failure_mode,
-                    status="error",
+                    status=CheckStatus.ERROR,
                     findings=[],
                     summary={"error": str(e)},
                 )
@@ -279,7 +283,7 @@ class Engine:
                         else:
                             weighted += 0.1
 
-            score = max(0, round(100 * (1 - weighted / max(total, 1)), 0))
+            score = max(0, round(100 * (1 - weighted / max(total, 1))))
             score_by_mode[mode_str] = score
 
         elapsed_ms = int((time.time() - start) * 1000)

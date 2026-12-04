@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from pydantic import BaseModel
 
-def write_json_report(report, output: str | None) -> None:
+
+def write_json_report(report: BaseModel, output: str | None) -> None:
     """Write the report as JSON."""
     json_str = report.model_dump_json(indent=2, exclude_none=True)
 

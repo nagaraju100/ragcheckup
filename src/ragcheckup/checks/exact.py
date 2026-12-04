@@ -18,7 +18,7 @@ from ragcheckup.models import Chunk, Finding
 
 # Pattern definitions for identifier families
 # Order matters: more specific patterns first
-_PATTERN_RULES: list[tuple[str, re.Pattern]] = [
+_PATTERN_RULES: list[tuple[str, re.Pattern[str]]] = [
     # Error/status codes: ERR-4012, E1043, ERR-FL-01, ERR-IGN-01
     ("error_code", re.compile(r'\b[A-Z]{2,6}-?\d{2,6}\b')),
     # HTTP-style codes (only when preceded by error/status)
@@ -188,7 +188,8 @@ def run_exact_check(chunks: list[Chunk], ctx: CheckContext,
         )]
 
     # Step 4: Compute severity based on the gap
-    gap = (vector_miss_rate - keyword_miss_rate) if vector_miss_rate is not None else 0
+    assert vector_miss_rate is not None  # set whenever vector_retriever is
+    gap = vector_miss_rate - keyword_miss_rate
 
     if gap >= 30:
         severity = _default_severity("high")

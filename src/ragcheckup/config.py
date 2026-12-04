@@ -43,30 +43,34 @@ class Config:
 
     @property
     def version(self) -> int:
-        return self.data.get("version", 1)
+        return int(self.data.get("version", 1))
 
     @property
     def fail_on(self) -> str:
-        return self.data.get("fail_on", "never")
+        return str(self.data.get("fail_on", "never"))
 
     @property
     def metadata_keys(self) -> dict[str, list[str]]:
-        return self.data.get("metadata_keys", {})
+        keys: dict[str, list[str]] = self.data.get("metadata_keys", {})
+        return keys
 
     @property
     def checks(self) -> dict[str, dict[str, Any]]:
         """Per-check overrides: {check_id: {severity, numeric_ratio, ...}}."""
-        return self.data.get("checks", {})
+        checks: dict[str, dict[str, Any]] = self.data.get("checks", {})
+        return checks
 
     @property
     def disable(self) -> list[str]:
         """Checks to disable (by ID)."""
-        return self.data.get("disable", [])
+        disable: list[str] = self.data.get("disable", [])
+        return disable
 
     @property
     def ignore(self) -> dict[str, list[str]]:
         """Chunk IDs or sources to ignore."""
-        return self.data.get("ignore", {})
+        ignore: dict[str, list[str]] = self.data.get("ignore", {})
+        return ignore
 
     def is_check_disabled(self, check_id: str) -> bool:
         return check_id in self.disable

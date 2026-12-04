@@ -1,0 +1,15 @@
+{"id": "q01", "question": "How many days do customers have to return an item for a refund?", "expected_sources": ["returns-policy-2025.md"]}
+{"id": "q02", "question": "What is the per diem allowance for meals on business travel?", "expected_sources": ["travel-policy.md"]}
+{"id": "q03", "question": "What should employees do when the fire alarm sounds?", "expected_sources": ["emergency-procedures.md"]}
+{"id": "q04", "question": "How many PTO days do employees accrue each year?", "expected_sources": ["leave-policy-2025.md"]}
+{"id": "q05", "question": "What are the password requirements and is multi-factor authentication mandatory?", "expected_sources": ["it-security-policy.md"]}
+{"id": "q06", "question": "Which medical insurance plans are available to employees?", "expected_sources": ["health-benefits.md"]}
+{"id": "q07", "question": "How much does the Summit Explorer 2P tent weigh?", "expected_sources": ["product-tents.md"]}
+{"id": "q08", "question": "My canister stove will not light. How do I fix it?", "expected_sources": ["troubleshooting-stoves.md"]}
+{"id": "q09", "question": "How long is the warranty on tents and backpacks?", "expected_sources": ["warranty-policy.md"]}
+{"id": "q10", "question": "When do loyalty program points expire?", "expected_sources": ["loyalty-program.md"]}
+{"id": "q11", "question": "How much does express shipping cost?", "expected_sources": ["shipping-guidelines.md"]}
+{"id": "q12", "question": "Can gift cards be used online?", "expected_sources": ["gift-cards.md"]}
+{"id": "q13", "question": "What equipment does the company provide for remote work?", "expected_sources": ["remote-work-policy.md"]}
+{"id": "q14", "question": "What is the phone number for customer support?", "expected_sources": ["customer-service-contacts.md"]}
+{"id": "q15", "question": "Where is the flagship store?", "expected_sources": ["store-locations.md"]}

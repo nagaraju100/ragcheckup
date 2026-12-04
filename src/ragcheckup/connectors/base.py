@@ -53,9 +53,10 @@ def parse_uri(uri: str) -> tuple[str, str, dict[str, Any]]:
         return ("file", rest, params)
 
     if scheme_prefix == "chroma":
-        parts = rest.split("/", 1)
-        path = parts[1] if len(parts) > 1 else parts[0]
-        return ("chroma", path, params)
+        # Local persistent store: everything after "chroma://" is the path,
+        # ending in the collection name. "chroma:///abs/dir/coll" keeps its
+        # leading slash; "chroma://rel/dir/coll" is relative.
+        return ("chroma", rest, params)
 
     if scheme_prefix == "chroma+http":
         parts = rest.split("/", 1)
