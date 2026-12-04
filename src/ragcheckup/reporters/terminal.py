@@ -6,10 +6,12 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
+from ragcheckup.models import Finding, Report
+
 console = Console()
 
 
-def print_terminal_report(report, verbose: bool = False) -> None:
+def print_terminal_report(report: Report, verbose: bool = False) -> None:
     """Print a human-readable terminal report."""
 
     # Summary header
@@ -50,8 +52,8 @@ def print_terminal_report(report, verbose: bool = False) -> None:
         return
 
     # Group by failure mode
-    findings_by_mode: dict[str, list] = {}
-    for mode, findings in sorted(report.score_by_failure_mode.items()):
+    findings_by_mode: dict[str, list[Finding]] = {}
+    for mode in sorted(report.score_by_failure_mode):
         for r in report.results:
             if r.failure_mode.value == mode:
                 findings_by_mode.setdefault(mode, []).extend(r.findings)
@@ -73,20 +75,20 @@ def print_terminal_report(report, verbose: bool = False) -> None:
         console.print()
 
 
-def _all_findings_with_mode(report) -> list:
+def _all_findings_with_mode(report: Report) -> list[tuple[str, Finding]]:
     """Flatten all findings, tagged with their failure mode."""
-    all_f = []
+    all_f: list[tuple[str, Finding]] = []
     for r in report.results:
         for f in r.findings:
             all_f.append((r.failure_mode.value, f))
     return all_f
 
 
-def _top_findings(report, n: int = 10) -> list:
+def _top_findings(report: Report, n: int = 10) -> list[tuple[str, Finding]]:
     """Return top-N findings across all modes, ordered by severity."""
     from ragcheckup.models import Severity
 
-    all_f = []
+    all_f: list[tuple[str, Finding]] = []
     for r in report.results:
         for f in r.findings:
             all_f.append((r.failure_mode.value, f))

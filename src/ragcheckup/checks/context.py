@@ -61,7 +61,7 @@ def dangling_reference(chunk: Chunk, ctx: CheckContext) -> list[Finding]:
             # Extract potential referent from the phrase
             referent_found = False
             if "this" in starter.lower() or "these" in starter.lower():
-                referent_found = chunk.title and any(
+                referent_found = chunk.title is not None and any(
                     word for word in chunk.title.lower().split() if word not in ("a", "the", "is")
                 )
             elif "it" in starter.lower() or "its" in starter.lower():

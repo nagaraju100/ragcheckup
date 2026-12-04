@@ -20,6 +20,7 @@ from ragcheckup.connectors.base import Connector, parse_uri
 from ragcheckup.connectors.jsonfile import JsonFileConnector
 from ragcheckup.models import (
     CheckResult,
+    CheckStatus,
     Chunk,
     ChunkSet,
     CorpusStats,
@@ -220,7 +221,7 @@ class Engine:
                     result = CheckResult(
                         check_id=check_id,
                         failure_mode=failure_mode,
-                        status="skipped",
+                        status=CheckStatus.SKIPPED,
                         skipped_reason="Retrieval checks require embedding model (not implemented in v0.1)",
                     )
 
@@ -228,7 +229,7 @@ class Engine:
                 result = CheckResult(
                     check_id=check_id,
                     failure_mode=failure_mode,
-                    status="error",
+                    status=CheckStatus.ERROR,
                     findings=[],
                     summary={"error": str(e)},
                 )
@@ -282,7 +283,7 @@ class Engine:
                         else:
                             weighted += 0.1
 
-            score = max(0, round(100 * (1 - weighted / max(total, 1)), 0))
+            score = max(0, round(100 * (1 - weighted / max(total, 1))))
             score_by_mode[mode_str] = score
 
         elapsed_ms = int((time.time() - start) * 1000)
