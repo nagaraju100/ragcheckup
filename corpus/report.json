@@ -3,8 +3,8 @@
   "schema_version": 1,
   "origin": "corpus/chunks_naive.jsonl",
   "chunk_count": 73,
-  "started_at": "2026-11-13T23:51:09.805989",
-  "duration_ms": 0,
+  "started_at": "2026-12-04T07:28:50.518479",
+  "duration_ms": 60,
   "results": [
     {
       "check_id": "context.dangling_reference",
@@ -1329,12 +1329,12 @@
             "stem": "product-sale",
             "chunk_count": 4,
             "sources": [
-              "product-sale-2025.md",
-              "product-sale-2024.md"
+              "product-sale-2024.md",
+              "product-sale-2025.md"
             ],
             "dates": [
-              "2025-01-01",
-              "2024-01-01"
+              "2024-01-01",
+              "2025-01-01"
             ]
           },
           "fix_url": "/checks/version.near_duplicate.html"
@@ -1375,10 +1375,10 @@
     }
   ],
   "score_by_failure_mode": {
-    "tables": 0,
-    "context": 49,
+    "tables": 56,
+    "context": 70,
     "exact": 100,
-    "versions": 50,
-    "hygiene": 0
+    "versions": 91,
+    "hygiene": 100
   }
 }
