@@ -147,13 +147,21 @@ def resolve_expected(expected: str, sources: Iterable[str]) -> str | None:
 # ---------------------------------------------------------------------------
 
 def bm25_search(retriever: Any) -> SearchFn:
-    """Wrap a BM25 retriever, dropping zero-score results.
+    """Wrap a BM25 retriever, dropping results that share no term with the query.
 
-    BM25 returns *some* top-k even when no query term occurs anywhere; those
-    zero-score rows are padding, not retrievals, and would inflate coverage.
+    BM25 always returns *some* top-k, even when no query term occurs anywhere;
+    those rows are padding, not retrievals, and would inflate coverage. (A score
+    threshold is not a reliable test: Okapi BM25 can give real matches a score
+    of zero or below when their terms occur in most chunks.)
     """
+    terms_by_chunk = {cid: set(toks) for cid, toks in zip(retriever.chunk_ids, retriever.tokenized_texts)}
+
     def search(query: str, top_k: int) -> list[tuple[str, float]]:
-        return [(cid, s) for cid, s in retriever.search(query, top_k=top_k) if s > 0]
+        query_terms = set(retriever.tokenizer(query))
+        return [
+            (cid, s) for cid, s in retriever.search(query, top_k=top_k)
+            if terms_by_chunk.get(cid, set()) & query_terms
+        ]
     return search
 
 

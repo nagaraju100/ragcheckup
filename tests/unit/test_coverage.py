@@ -214,7 +214,7 @@ def test_invalid_parameters(kwargs: dict[str, int]) -> None:
 # Retriever adapters and tokenization
 # ---------------------------------------------------------------------------
 
-def test_bm25_search_drops_zero_score_padding() -> None:
+def test_bm25_search_drops_non_matching_padding() -> None:
     chunks = _chunks()
     bm25 = BM25Retriever([c.id for c in chunks], [c.text for c in chunks], tokenizer=search_terms)
     search = bm25_search(bm25)

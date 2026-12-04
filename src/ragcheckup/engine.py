@@ -121,19 +121,12 @@ class Engine:
         if scheme in ("chroma", "chroma+http"):
             try:
                 from ragcheckup.connectors.chroma import ChromaConnector
-                # Parse path: could be "persist_dir/collection" or just "collection"
-                if "/" in path:
-                    parts = path.split("/", 1)
-                    return ChromaConnector(
-                        persist_dir=parts[0] if scheme == "chroma" else None,
-                        collection_name=parts[1],
-                        http_url=source if scheme == "chroma+http" else None,
-                    )
-                else:
-                    return ChromaConnector(
-                        collection_name=path,
-                        http_url=source if scheme == "chroma+http" else None,
-                    )
+                if scheme == "chroma+http":
+                    return ChromaConnector(collection_name=path, http_url=source)
+                # Local: "persist/dir/collection" -> ("persist/dir", "collection");
+                # a bare "collection" uses Chroma's default persist directory.
+                persist_dir, _, collection = path.rpartition("/")
+                return ChromaConnector(persist_dir=persist_dir or None, collection_name=collection)
             except ImportError:
                 print("Warning: chromadb not installed. Install with: pip install 'ragcheckup[chroma]'")
                 return None
