@@ -20,11 +20,11 @@ checks:
     severity: low
   table.flattened_numeric:
     numeric_ratio: 0.45
-
-# Exact-string check tuning (BM25 + vector comparison).
-exact.vector_miss_rate:
-  k: 5
-  sample: 300
+  # Exact-string check tuning (BM25 + vector comparison).
+  # The --k CLI flag overrides k.
+  exact.vector_miss_rate:
+    k: 5
+    sample: 300
 
 # Disable checks you don't care about (by check ID).
 disable:

@@ -18,7 +18,9 @@ class ChromaConnector(Connector):
     """
 
     def __init__(self, persist_dir: str | None = None, collection_name: str | None = None,
-                 http_url: str | None = None) -> None:
+                 http_url: str | None = None,
+                 key_mappings: dict[str, list[str]] | None = None) -> None:
+        self.key_mappings = key_mappings
         self.persist_dir = persist_dir
         self.collection_name = collection_name
         self.http_url = http_url
@@ -59,7 +61,7 @@ class ChromaConnector(Connector):
 
             for i, chunk_id in enumerate(ids):
                 metadata = metadatas[i] if i < len(metadatas) else {}
-                normalized = normalize_metadata(metadata)
+                normalized = normalize_metadata(metadata or {}, self.key_mappings)
                 text = docs[i] if i < len(docs) else ""
 
                 vector = None
