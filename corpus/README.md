@@ -119,6 +119,7 @@ The naive vs good contrast is the demo: the naive index fails loudly, the good i
 
 - `chunks_naive.jsonl` — chunks from naive splitter
 - `chunks_good.jsonl` — chunks from good splitter
+- `evals.jsonl` — 15 sample eval questions with expected sources, for `ragcheckup coverage`
 - `chroma_naive/` — Chroma collection from naive index
 - `chroma_good/` — Chroma collection from good index
 

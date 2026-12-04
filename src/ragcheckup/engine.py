@@ -67,6 +67,16 @@ class Engine:
         self._bm25: BM25Retriever | None = None
         self._embedding_retriever: Any | None = None
 
+    @property
+    def chunks(self) -> list[Chunk]:
+        """Chunks loaded by :meth:`load` (empty before loading)."""
+        return self._chunks
+
+    @property
+    def vector_retriever(self) -> Any | None:
+        """Embedding retriever built by :meth:`load` when ``embed_model`` is set."""
+        return self._embedding_retriever
+
     def load(self) -> ChunkSet:
         """Load chunks from the source using the appropriate connector."""
         self._connector = self._create_connector(self.source)

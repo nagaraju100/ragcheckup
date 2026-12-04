@@ -37,6 +37,9 @@ ragcheckup scan chunks.jsonl --format json --output report.json
 # HTML report (dark theme, client-side filtering, self-contained)
 ragcheckup scan chunks.jsonl --format html --output report.html
 
+# Which documents do your eval questions never retrieve?
+ragcheckup coverage corpus/chunks_good.jsonl --questions corpus/evals.jsonl --k 5
+
 # List all available checks
 ragcheckup checks
 ```
@@ -50,6 +53,42 @@ ragcheckup checks
 | **Exact** | Can exact identifiers (SKUs, error codes, ticket IDs) be found? Compares keyword (BM25) vs. vector search miss rates — tells you how much value adding vectors actually brings. |
 | **Versions** | Is the system serving the latest content? (missing date/version metadata, stale content mixed with new, duplicate files with conflicting dates) |
 | **Hygiene** | Is the index clean? (empty chunks, duplicate chunks wasting space, PDF extraction noise like repeated headers) |
+
+## Coverage by source
+
+`ragcheckup coverage` runs your eval questions through a retriever and counts how often each
+source document appears in the top-k. A document that no question ever retrieves is usually
+**broken in the index** (bad extraction, lost headings, weak embeddings), an **eval blind spot**
+(no question covers it), or **dead weight**.
+
+```bash
+ragcheckup coverage chunks.jsonl --questions evals.jsonl            # BM25 keyword retrieval
+ragcheckup coverage chunks.jsonl -q evals.jsonl --embed-model all-MiniLM-L6-v2   # vector
+ragcheckup coverage chunks.jsonl -q evals.jsonl --embed-model all-MiniLM-L6-v2 --retriever hybrid
+ragcheckup coverage chunks.jsonl -q evals.jsonl --min-hits 3        # also flag rarely retrieved docs
+ragcheckup coverage chunks.jsonl -q evals.jsonl --format json -o coverage.json --fail-on high
+```
+
+The questions file is JSONL (or a JSON list). Each row is a string, or an object with
+`question` and, optionally, `expected_sources`:
+
+```json
+{"id": "q01", "question": "How many days do customers have to return an item?", "expected_sources": ["returns-policy-2025.md"]}
+```
+
+The report gives, per document: how many questions retrieved it, its share of questions, how
+many of its chunks were ever retrieved, and (with expected sources) how often it was found
+when expected. Findings use the same severities as `scan`, so `--fail-on` works the same way:
+
+| Finding | Severity | Meaning |
+|---|---|---|
+| `coverage.expected_not_retrieved` | high | A question named this document as its source, but it was not in the top-k. |
+| `coverage.expected_source_missing` | high | An expected source does not exist in the index at all. |
+| `coverage.zero_retrieval` | medium | No question retrieved this document. |
+| `coverage.low_retrieval` | low | Retrieved by fewer than `--min-hits` questions (off by default). |
+
+Expected sources match exactly, case-insensitively, or by unique file name (`returns.md`
+matches `docs/returns.md`). Output formats: terminal, `json`, `html`.
 
 ## Install extras
 

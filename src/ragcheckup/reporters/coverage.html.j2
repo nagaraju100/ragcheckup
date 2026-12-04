@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ragcheckup Coverage Report</title>
+<style>
+  :root {
+    --bg: #0f172a; --surface: #1e293b; --border: #334155;
+    --text: #e2e8f0; --muted: #94a3b8;
+    --high: #ef4444; --medium: #f59e0b; --low: #3b82f6;
+    --good: #22c55e;
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg); color: var(--text);
+    margin: 0; padding: 2rem 1rem; line-height: 1.6;
+  }
+  .container { max-width: 960px; margin: 0 auto; }
+  h1 { font-size: 1.5rem; margin-bottom: 0.25rem; }
+  h2 { font-size: 1.1rem; margin: 1.5rem 0 0.5rem; color: var(--muted); }
+  .meta { color: var(--muted); font-size: 0.85rem; margin-bottom: 1.5rem; }
+  .meta span { margin-right: 1.5rem; }
+  .score-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 1rem; margin-bottom: 2rem;
+  }
+  .score-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 8px; padding: 1rem; text-align: center;
+  }
+  .score-card .label { font-size: 0.8rem; text-transform: uppercase; color: var(--muted); }
+  .score-card .value { font-size: 2rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .score-high { color: var(--good); }
+  .score-mid { color: var(--medium); }
+  .score-low { color: var(--high); }
+  table { width: 100%; border-collapse: collapse; font-size: 0.85rem; background: var(--surface); border-radius: 8px; }
+  th, td { text-align: left; padding: 0.45rem 0.7rem; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); font-weight: 600; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tr.zero td:first-child { border-left: 4px solid var(--high); }
+  tr.low td:first-child { border-left: 4px solid var(--medium); }
+  .finding {
+    background: var(--surface); border-left: 4px solid var(--border);
+    border-radius: 0 8px 8px 0; padding: 0.75rem 1rem; margin-bottom: 0.75rem;
+  }
+  .finding.high { border-left-color: var(--high); }
+  .finding.medium { border-left-color: var(--medium); }
+  .finding.low { border-left-color: var(--low); }
+  .badge {
+    display: inline-block; font-size: 0.7rem; font-weight: 600;
+    padding: 0.15rem 0.5rem; border-radius: 4px; text-transform: uppercase;
+  }
+  .badge.high { background: var(--high); color: #fff; }
+  .badge.medium { background: var(--medium); color: #000; }
+  .badge.low { background: var(--low); color: #fff; }
+  .msg { margin: 0.4rem 0 0; font-size: 0.9rem; }
+  .muted { color: var(--muted); font-size: 0.8rem; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>ragcheckup Coverage Report</h1>
+  <div class="meta">
+    <span>Source: {{ r.origin }}</span>
+    <span>Questions: {{ r.questions_path }}</span>
+    <span>Retriever: {{ r.retriever }}, k={{ r.k }}</span>
+    <span>Version: {{ r.tool_version }}</span>
+    <span>Started: {{ started_at }}</span>
+  </div>
+
+  {% macro cls(v) %}{{ "score-high" if v >= 90 else ("score-mid" if v >= 70 else "score-low") }}{% endmacro %}
+  <div class="score-grid">
+    <div class="score-card"><div class="label">Documents covered</div><div class="value {{ cls(r.coverage_pct) }}">{{ r.coverage_pct }}%</div></div>
+    <div class="score-card"><div class="label">Never retrieved</div><div class="value">{{ r.zero_coverage | length }}</div></div>
+    {% if r.expected_recall_pct is not none %}
+    <div class="score-card"><div class="label">Expected-source recall</div><div class="value {{ cls(r.expected_recall_pct) }}">{{ r.expected_recall_pct }}%</div></div>
+    {% endif %}
+    <div class="score-card"><div class="label">Documents / questions</div><div class="value">{{ r.document_count }} / {{ r.question_count }}</div></div>
+  </div>
+
+  <h2>Findings</h2>
+  {% for f in r.findings %}
+  <div class="finding {{ f.severity.value }}">
+    <span class="badge {{ f.severity.value }}">{{ f.severity.value }}</span>
+    <span class="muted">{{ f.check_id }}</span>
+    <p class="msg">{{ f.message }}</p>
+  </div>
+  {% else %}
+  <p>Every document was retrieved by at least one question.</p>
+  {% endfor %}
+
+  <h2>Retrieval by document (least covered first)</h2>
+  <table>
+    <thead><tr><th>Document</th><th class="num">Questions</th><th class="num">Share</th><th class="num">Chunks hit</th><th class="num">Expected hit</th></tr></thead>
+    <tbody>
+    {% for d in r.documents %}
+      <tr class="{{ 'zero' if d.question_hits == 0 else ('low' if d.source in r.low_coverage else '') }}">
+        <td>{{ d.source }}</td>
+        <td class="num">{{ d.question_hits }}</td>
+        <td class="num">{{ "%.0f" | format(d.question_share * 100) }}%</td>
+        <td class="num">{{ d.chunks_retrieved }}/{{ d.chunk_count }}</td>
+        <td class="num">{% if d.expected_by %}{{ d.expected_hits }}/{{ d.expected_by }}{% else %}–{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+</body>
+</html>
