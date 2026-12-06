@@ -16,4 +16,5 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - run: pip install -e ".[dev,chroma]"
       - run: ruff check src
+      - run: mypy
       - run: pytest -q

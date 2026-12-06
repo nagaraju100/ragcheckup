@@ -91,6 +91,26 @@ and confusing retrieval systems.
 
 ---
 
+## Coverage mode (separate command)
+
+`ragcheckup coverage SOURCE --questions evals.jsonl` is not part of `scan`: it needs eval
+questions. It runs every question through a retriever (`--retriever bm25|vector|hybrid`,
+top `--k`, default 5) and reports retrieval per source document. These findings are not
+counted in the severity summary below.
+
+| Finding ID | Scope | Severity | What it detects |
+|---|---|---|---|
+| `coverage.expected_not_retrieved` | document | **high** | A question lists this document in `expected_sources`, but none of its chunks were in that question's top-k. |
+| `coverage.expected_source_missing` | document | **high** | A question lists an expected source that no chunk in the index has. |
+| `coverage.zero_retrieval` | document | **medium** | No eval question retrieved any chunk of this document. |
+| `coverage.low_retrieval` | document | **low** | Retrieved by at least one but fewer than `--min-hits` questions. Off by default (`--min-hits 1`). |
+
+**Why it matters:** A document nobody can retrieve is either broken in the index (bad extraction,
+chunks that lost their headings, weak embeddings), missing from your eval set, or dead weight.
+The JSON report also lists, per document, which chunks were never retrieved.
+
+---
+
 ## Summary by severity
 
 | Severity | Count | Action |

@@ -37,6 +37,9 @@ ragcheckup scan chunks.jsonl --format json --output report.json
 # HTML report (dark theme, client-side filtering, self-contained)
 ragcheckup scan chunks.jsonl --format html --output report.html
 
+# Which documents do your eval questions never retrieve?
+ragcheckup coverage corpus/chunks_good.jsonl --questions corpus/evals.jsonl --k 5
+
 # List all available checks
 ragcheckup checks
 ```
@@ -58,6 +61,46 @@ Each failure mode gets a score from 0 to 100 (higher is better):
 - A mode with no findings scores **100**.
 - Every chunk flagged in a mode counts once, at the worst severity any check gave it (high = 1.0, medium = 0.5, low = 0.1). The weighted total is divided by the number of chunks in the whole corpus, so 5 bad chunks out of 1,000 cost far less than 5 out of 10.
 - A corpus-wide finding (one that names no chunks, such as a high vector miss rate) takes off 20 points if high and 10 if medium. Low corpus-wide findings are advisory and cost nothing.
+
+## Coverage by source
+
+`ragcheckup coverage` runs your eval questions through a retriever and counts how often each
+source document appears in the top-k. A document that no question ever retrieves is usually
+**broken in the index** (bad extraction, lost headings, weak embeddings), an **eval blind spot**
+(no question covers it), or **dead weight**.
+
+```bash
+ragcheckup coverage chunks.jsonl --questions evals.jsonl            # BM25 keyword retrieval
+ragcheckup coverage chunks.jsonl -q evals.jsonl --embed-model all-MiniLM-L6-v2   # vector
+ragcheckup coverage chunks.jsonl -q evals.jsonl --embed-model all-MiniLM-L6-v2 --retriever hybrid
+ragcheckup coverage chunks.jsonl -q evals.jsonl --min-hits 3        # also flag rarely retrieved docs
+ragcheckup coverage chunks.jsonl -q evals.jsonl --format json -o coverage.json --fail-on high
+```
+
+The questions file is JSONL (or a JSON list). Each row is a string, or an object with
+`question` and, optionally, `expected_sources`:
+
+```json
+{"id": "q01", "question": "How many days do customers have to return an item?", "expected_sources": ["returns-policy-2025.md"]}
+```
+
+The report gives, per document: how many questions retrieved it, its share of questions, how
+many of its chunks were ever retrieved, and (with expected sources) how often it was found
+when expected. Findings use the same severities as `scan`, so `--fail-on` works the same way:
+
+| Finding | Severity | Meaning |
+|---|---|---|
+| `coverage.expected_not_retrieved` | high | A question named this document as its source, but it was not in the top-k. |
+| `coverage.expected_source_missing` | high | An expected source does not exist in the index at all. |
+| `coverage.zero_retrieval` | medium | No question retrieved this document. |
+| `coverage.low_retrieval` | low | Retrieved by fewer than `--min-hits` questions (off by default). |
+
+Expected sources match exactly, case-insensitively, or by unique file name (`returns.md`
+matches `docs/returns.md`). Output formats: terminal, `json`, `html`.
+
+`ragcheckup.yaml` (or `--config`) applies to `coverage` too: `ignore` removes chunks and
+sources before retrieval, `metadata_keys` decides which key holds the source, and `fail_on`
+is the default gate. `--checks`, `--skip` and `disable` select `scan` checks and do not apply.
 
 ## Install extras
 

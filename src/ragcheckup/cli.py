@@ -3,6 +3,8 @@
 Usage:
     ragcheckup scan SOURCE [--format terminal|json] [--output PATH]
                          [--fail-on high|medium|low|never] [--verbose]
+    ragcheckup coverage SOURCE --questions evals.jsonl [--k 5] [--retriever auto|bm25|vector|hybrid]
+                         [--min-hits N] [--format terminal|json|html] [--output PATH] [--fail-on ...]
     ragcheckup checks                  # list all checks
     ragcheckup version
 """
@@ -11,10 +13,14 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import typer
 from rich.console import Console
 from rich.table import Table
+
+if TYPE_CHECKING:
+    from ragcheckup.models import Finding, Report
 
 app = typer.Typer(
     name="ragcheckup",
@@ -51,7 +57,7 @@ def scan(
         None, "--embed-model", help="Embedding model name (for exact-string check)."
     ),
     version: bool = typer.Option(False, "--version", help="Show version and exit."),
-):
+) -> None:
     """Scan a chunk source (JSONL file or Chroma collection) for structural problems."""
     from ragcheckup import __version__
     from ragcheckup.engine import Engine
@@ -105,20 +111,159 @@ def scan(
         from ragcheckup.reporters.terminal import print_terminal_report
         print_terminal_report(report, verbose)
 
-    # Determine exit code
-    if fail_on != "never":
-        severity_order = {"low": 0, "medium": 1, "high": 2}
-        threshold = severity_order.get(fail_on, 0)
-        for result in report.results:
-            for finding in result.findings:
-                if severity_order.get(finding.severity.value, 0) >= threshold:
-                    sys.exit(1)
-
-    sys.exit(0)
+    sys.exit(_exit_code([f for r in report.results for f in r.findings], fail_on))
 
 
 @app.command()
-def checks():
+def coverage(
+    source: str = typer.Argument(..., help="Source to check: path to JSON/JSONL, or chroma URI."),
+    questions: str = typer.Option(
+        ..., "--questions", "-q",
+        help="Eval questions as JSONL/JSON: strings, or objects with 'question' and optional 'expected_sources'.",
+    ),
+    k: int = typer.Option(5, "--k", help="Top-k results counted per question."),
+    retriever: str = typer.Option(
+        "auto", "--retriever",
+        help="bm25, vector, hybrid (union of both), or auto (vector if --embed-model is set, else bm25).",
+    ),
+    embed_model: str | None = typer.Option(
+        None, "--embed-model", help="Embedding model name for vector/hybrid retrieval (needs the embed extra)."
+    ),
+    min_hits: int = typer.Option(
+        1, "--min-hits",
+        help="Flag documents retrieved by fewer than this many questions as low coverage (1 = only never-retrieved).",
+    ),
+    format: str = typer.Option("terminal", "--format", help="Output format: terminal, json, html."),
+    output: str | None = typer.Option(None, "--output", "-o", help="Write report to file."),
+    fail_on: str = typer.Option("never", "--fail-on", help="Exit with code 1 if findings at or above this severity."),
+    config: str | None = typer.Option(
+        None, "--config", "-c",
+        help="Config YAML (default: ./ragcheckup.yaml). Applies ignore, metadata_keys and fail_on.",
+    ),
+    verbose: bool = typer.Option(False, "--verbose", "-v", help="Show every document and finding."),
+) -> None:
+    """Flag documents that no eval question ever retrieves (coverage by source).
+
+    ragcheckup.yaml applies here as in ``scan``: ``ignore`` drops chunks and
+    sources before retrieval, ``metadata_keys`` maps the source key, and
+    ``fail_on`` is used when ``--fail-on`` is not given. Check selection
+    (``--checks``, ``--skip``, ``disable``) is a ``scan`` concept and does not apply.
+    """
+    from ragcheckup import __version__
+    from ragcheckup.config import load_config
+    from ragcheckup.coverage import (
+        RETRIEVERS,
+        bm25_search,
+        hybrid_search,
+        load_questions,
+        run_coverage,
+        vector_search,
+    )
+    from ragcheckup.engine import Engine
+    from ragcheckup.retrieval.bm25 import BM25Retriever
+    from ragcheckup.textutil import search_terms
+
+    try:
+        cfg = load_config(config)
+    except FileNotFoundError:
+        console.print(f"[red]Error: Config file not found: {config}[/red]")
+        sys.exit(2)
+    except ValueError as e:
+        console.print(f"[red]Error: {e}[/red]")
+        sys.exit(2)
+    if fail_on == "never":
+        fail_on = str(cfg.fail_on).lower()
+    if fail_on not in ("high", "medium", "low", "never"):
+        console.print(f"[red]Error: Invalid fail_on value '{fail_on}'; use high, medium, low or never.[/red]")
+        sys.exit(2)
+
+    if retriever not in RETRIEVERS:
+        console.print(f"[red]Error: --retriever must be one of {', '.join(RETRIEVERS)}[/red]")
+        sys.exit(2)
+    if retriever == "auto":
+        retriever = "vector" if embed_model else "bm25"
+    if retriever in ("vector", "hybrid") and not embed_model:
+        console.print(f"[red]Error: --retriever {retriever} needs --embed-model[/red]")
+        sys.exit(2)
+
+    try:
+        eval_questions = load_questions(questions)
+    except FileNotFoundError:
+        console.print(f"[red]Error: Questions file not found: {questions}[/red]")
+        sys.exit(3)
+    except ValueError as e:
+        console.print(f"[red]Error: {e}[/red]")
+        sys.exit(2)
+    if not eval_questions:
+        console.print(f"[red]Error: No questions found in {questions}[/red]")
+        sys.exit(2)
+
+    try:
+        # Only build the embedding index when it will be used.
+        engine = Engine(
+            source=source, embed_model=embed_model if retriever != "bm25" else None, k=k, config=cfg,
+        )
+        engine.load()
+        chunks = engine.chunks
+
+        search = None
+        if chunks:
+            bm25 = bm25_search(BM25Retriever(
+                chunk_ids=[c.id for c in chunks],
+                chunk_texts=[c.text for c in chunks],
+                tokenizer=search_terms,
+            ))
+            if retriever == "bm25":
+                search = bm25
+            else:
+                if engine.vector_retriever is None:
+                    console.print(f"[red]Error: Could not load embedding model '{embed_model}'[/red]")
+                    sys.exit(2)
+                vec = vector_search(engine.vector_retriever)
+                search = vec if retriever == "vector" else hybrid_search(vec, bm25)
+
+        report = run_coverage(
+            chunks,
+            eval_questions,
+            search or (lambda query, top_k: []),
+            k=k,
+            min_hits=min_hits,
+            retriever_name=retriever,
+            origin=source,
+            questions_path=questions,
+            tool_version=f"ragcheckup {__version__}",
+        )
+    except FileNotFoundError:
+        console.print(f"[red]Error: Source not found: {source}[/red]")
+        sys.exit(3)
+    except ValueError as e:
+        console.print(f"[red]Error: {e}[/red]")
+        sys.exit(2)
+
+    if format == "json":
+        from ragcheckup.reporters.coverage import write_coverage_json
+        write_coverage_json(report, output)
+    elif format == "html":
+        from ragcheckup.reporters.coverage import write_coverage_html
+        write_coverage_html(report, output)
+    else:
+        from ragcheckup.reporters.coverage import print_coverage_terminal
+        print_coverage_terminal(report, verbose)
+
+    sys.exit(_exit_code(report.findings, fail_on))
+
+
+def _exit_code(findings: list[Finding], fail_on: str) -> int:
+    """1 if any finding is at or above the ``fail_on`` severity, else 0."""
+    if fail_on == "never":
+        return 0
+    severity_order = {"low": 0, "medium": 1, "high": 2}
+    threshold = severity_order.get(fail_on, 0)
+    return 1 if any(severity_order.get(f.severity.value, 0) >= threshold for f in findings) else 0
+
+
+@app.command()
+def checks() -> None:
     """List all registered checks with IDs, failure modes, and severity."""
     from ragcheckup.engine import Engine
 
@@ -143,7 +288,7 @@ def checks():
 
 
 @app.command()
-def version():
+def version() -> None:
     """Show version."""
     from ragcheckup import __version__
     console.print(f"ragcheckup {__version__}")
@@ -153,7 +298,7 @@ def version():
 # Report formatters
 # ---------------------------------------------------------------------------
 
-def _write_json_report(report, output: str | None) -> None:
+def _write_json_report(report: Report, output: str | None) -> None:
     """Write the report as JSON."""
     json_str = report.model_dump_json(indent=2, exclude_none=True)
 

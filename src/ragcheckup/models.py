@@ -136,3 +136,75 @@ class Report(BaseModel):
         # This is a simplification; the CLI handles the threshold.
         has_high = any(f.severity == Severity.HIGH for r in self.results for f in r.findings)
         return 1 if has_high else 0
+
+
+# ---------------------------------------------------------------------------
+# Coverage mode (``ragcheckup coverage``)
+# ---------------------------------------------------------------------------
+
+class EvalQuestion(BaseModel):
+    """One eval question, optionally with the source documents it should retrieve."""
+
+    id: str
+    question: str
+    expected_sources: list[str] = Field(default_factory=list)
+
+
+class QuestionCoverage(BaseModel):
+    """What one eval question retrieved in its top-k."""
+
+    id: str
+    question: str
+    retrieved_chunk_ids: list[str] = Field(default_factory=list)
+    retrieved_sources: list[str] = Field(default_factory=list)
+    expected_sources: list[str] = Field(default_factory=list)
+    expected_missed: list[str] = Field(default_factory=list)
+
+
+class DocumentCoverage(BaseModel):
+    """Retrieval coverage of one source document across all eval questions."""
+
+    source: str
+    chunk_count: int
+    question_hits: int = 0
+    """Number of questions with at least one chunk of this document in their top-k."""
+    question_share: float = 0.0
+    """``question_hits`` divided by the number of questions (0.0-1.0)."""
+    retrieval_count: int = 0
+    """Total chunk appearances of this document across all top-k result lists."""
+    chunks_retrieved: int = 0
+    """Distinct chunks of this document retrieved at least once."""
+    unretrieved_chunk_ids: list[str] = Field(default_factory=list)
+    expected_by: int = 0
+    """Number of questions that list this document as an expected source."""
+    expected_hits: int = 0
+    """How many of those questions actually retrieved it."""
+
+
+class CoverageReport(BaseModel):
+    """Full coverage report, JSON-serialisable."""
+
+    tool_version: str
+    schema_version: int = 1
+    mode: str = "coverage"
+    origin: str
+    questions_path: str
+    retriever: str
+    k: int
+    min_hits: int
+    chunk_count: int
+    document_count: int
+    question_count: int
+    started_at: datetime
+    duration_ms: int
+    coverage_pct: float = 0.0
+    """Share of documents retrieved by at least one question (0-100)."""
+    expected_recall_pct: float | None = None
+    """Share of (question, expected source) pairs found in the top-k (0-100), if expectations were given."""
+    documents: list[DocumentCoverage] = Field(default_factory=list)
+    zero_coverage: list[str] = Field(default_factory=list)
+    low_coverage: list[str] = Field(default_factory=list)
+    expected_not_retrieved: list[str] = Field(default_factory=list)
+    unknown_expected_sources: list[str] = Field(default_factory=list)
+    questions: list[QuestionCoverage] = Field(default_factory=list)
+    findings: list[Finding] = Field(default_factory=list)

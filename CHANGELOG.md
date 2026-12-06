@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- New `ragcheckup coverage` command: runs eval questions through BM25, vector or hybrid
+  retrieval and flags source documents that are never (or rarely) retrieved, plus expected
+  sources that were not retrieved or are missing from the index. Terminal, JSON and HTML
+  reports; `--fail-on` CI gate (#1).
+- Sample eval questions for the planted corpus: `corpus/evals.jsonl`.
+- `BM25Retriever` accepts an optional `tokenizer`; the default (whitespace split) is unchanged.
 - Scores: a failure mode with no findings now scores 100 (was 0), and scores are
   relative to corpus size. Each flagged chunk counts once at its worst severity;
   corpus-wide findings take a fixed penalty (high 20, medium 10, low 0).

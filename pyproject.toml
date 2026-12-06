@@ -50,6 +50,7 @@ dev = [
     "hypothesis>=6.0",
     "ruff>=0.4",
     "mypy>=1.10",
+    "types-PyYAML",
 ]
 
 [project.scripts]
@@ -68,6 +69,11 @@ select = ["E", "F", "I", "N", "W", "UP"]
 [tool.mypy]
 strict = true
 files = ["src/ragcheckup"]
+
+# Third-party packages without type information (and optional extras).
+[[tool.mypy.overrides]]
+module = ["rank_bm25", "sentence_transformers", "chromadb", "chromadb.*"]
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

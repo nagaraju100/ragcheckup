@@ -3,10 +3,34 @@
 from __future__ import annotations
 
 from typing import Any
+from urllib.parse import urlsplit
 
 from ragcheckup.connectors.base import Connector
 from ragcheckup.models import Chunk, ChunkSet
 from ragcheckup.normalize import normalize_metadata
+
+
+def _as_list(value: Any) -> list[Any]:
+    """Turn a Chroma result field (list, numpy array or None) into a list."""
+    if value is None:
+        return []
+    return list(value)
+
+
+def _http_client_args(url: str) -> dict[str, Any]:
+    """``chroma+http://host:port/collection`` -> HttpClient keyword arguments.
+
+    An ``https://`` URL turns on SSL.
+    """
+    if "://" not in url:
+        url = "http://" + url
+    parts = urlsplit(url)
+    ssl = parts.scheme.endswith("https")
+    return {
+        "host": parts.hostname or "localhost",
+        "port": parts.port or (443 if ssl else 8000),
+        "ssl": ssl,
+    }
 
 
 class ChromaConnector(Connector):
@@ -16,6 +40,8 @@ class ChromaConnector(Connector):
     - ``chroma:///path/to/persist/dir/collection_name`` (local)
     - ``chroma+http://host:port/collection_name`` (HTTP)
     """
+
+    page_size = 1000
 
     def __init__(self, persist_dir: str | None = None, collection_name: str | None = None,
                  http_url: str | None = None,
@@ -31,18 +57,17 @@ class ChromaConnector(Connector):
         import chromadb
 
         if self.http_url:
-            self._client = chromadb.HttpClient(
-                host=self.http_url.split("://")[-1].split("/")[0] if "://" in self.http_url else self.http_url,
-                path="/" + self.http_url.split("://")[-1].split("/", 2)[-1] if "://" in self.http_url else "/default",
-            )
-        else:
+            self._client = chromadb.HttpClient(**_http_client_args(self.http_url))
+        elif self.persist_dir:
             self._client = chromadb.PersistentClient(path=self.persist_dir)
+        else:
+            self._client = chromadb.PersistentClient()
 
         self._collection = self._client.get_collection(self.collection_name)
 
         chunks: list[Chunk] = []
         offset = 0
-        limit = 1000  # page size
+        limit = self.page_size
 
         while True:
             result = self._collection.get(
@@ -55,18 +80,20 @@ class ChromaConnector(Connector):
             if not ids:
                 break
 
-            docs = result.get("documents") or []
-            metadatas = result.get("metadatas") or []
-            embeddings = result.get("embeddings") or []
+            # Chroma >= 0.5 returns embeddings as a numpy array, which cannot be
+            # used in a boolean context ("x or []" raises), so test for None.
+            docs = _as_list(result.get("documents"))
+            metadatas = _as_list(result.get("metadatas"))
+            embeddings = _as_list(result.get("embeddings"))
 
             for i, chunk_id in enumerate(ids):
-                metadata = metadatas[i] if i < len(metadatas) else {}
-                normalized = normalize_metadata(metadata or {}, self.key_mappings)
-                text = docs[i] if i < len(docs) else ""
+                metadata = (metadatas[i] if i < len(metadatas) else None) or {}
+                normalized = normalize_metadata(metadata, self.key_mappings)
+                text = (docs[i] if i < len(docs) else None) or ""
 
                 vector = None
-                if embeddings and i < len(embeddings):
-                    vector = embeddings[i]
+                if i < len(embeddings) and embeddings[i] is not None:
+                    vector = [float(x) for x in embeddings[i]]
 
                 chunk = Chunk(
                     id=str(chunk_id),

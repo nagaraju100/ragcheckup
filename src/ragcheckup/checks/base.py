@@ -25,7 +25,7 @@ class CheckContext:
 
 
 # Registry: check_id -> (function, metadata)
-_checks: dict[str, tuple[Callable, dict[str, Any]]] = {}
+_checks: dict[str, tuple[Callable[..., Any], dict[str, Any]]] = {}
 
 
 def register(
@@ -33,10 +33,10 @@ def register(
     failure_mode: str,
     default_severity: str = "medium",
     scope: str = "chunk",
-) -> Callable:
+) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
     """Decorator to register a check function."""
 
-    def decorator(fn):
+    def decorator(fn: Callable[..., Any]) -> Callable[..., Any]:
         _checks[id] = (
             fn,
             {
@@ -51,7 +51,7 @@ def register(
     return decorator
 
 
-def get_checks() -> dict[str, tuple[Callable, dict[str, Any]]]:
+def get_checks() -> dict[str, tuple[Callable[..., Any], dict[str, Any]]]:
     """Return the full registry."""
     return dict(_checks)
 

@@ -11,6 +11,37 @@ def tokenize(text: str) -> list[str]:
     return text.split()
 
 
+_SEARCH_TOKEN_RE = re.compile(r"\w+(?:[-./]\w+)*")
+
+
+def search_tokens(text: str) -> list[str]:
+    """Lowercased word tokens for keyword search.
+
+    Strips surrounding punctuation ("policy?" -> "policy") but keeps
+    identifiers joined by ``-``, ``.`` or ``/`` intact ("NW-TR-4B" -> "nw-tr-4b",
+    "v1.2.3" -> "v1.2.3").
+    """
+    return [t.lower() for t in _SEARCH_TOKEN_RE.findall(text)]
+
+
+# Common English function words. Questions are full of them ("what", "should",
+# "I", "do"), and FAQ-style chunks share them, so without this list keyword
+# search ranks by question phrasing instead of topic.
+_STOPWORDS = frozenset("""
+a about above after again against all am an and any are as at be because been before being below between
+both but by can could did do does doing down during each few for from further had has have having he her
+here hers herself him himself his how i if in into is it its itself just me more most my myself no nor not
+now of off on once only or other our ours ourselves out over own same she should so some such than that the
+their theirs them themselves then there these they this those through to too under until up very was we
+were what when where which while who whom why will with would you your yours yourself yourselves
+""".split())
+
+
+def search_terms(text: str) -> list[str]:
+    """:func:`search_tokens` without common English stopwords (for BM25 over questions)."""
+    return [t for t in search_tokens(text) if t not in _STOPWORDS]
+
+
 def count_tokens(tokens: Iterable[str]) -> tuple[int, int]:
     """Return (numeric_token_count, total_token_count).
 

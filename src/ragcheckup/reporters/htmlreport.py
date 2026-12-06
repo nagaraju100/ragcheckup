@@ -7,6 +7,8 @@ from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader
 
+from ragcheckup.models import Finding, Report
+
 
 def _js_json(obj: object) -> str:
     """Serialize to JSON that is safe to embed inside a <script> block.
@@ -24,7 +26,7 @@ def _js_json(obj: object) -> str:
     )
 
 
-def write_html_report(report, output: str | None) -> None:
+def write_html_report(report: Report, output: str | None) -> None:
     """Generate a self-contained HTML report and write to file or stdout."""
     env = Environment(
         loader=FileSystemLoader(str(Path(__file__).parent)),
@@ -34,7 +36,7 @@ def write_html_report(report, output: str | None) -> None:
     template = env.get_template("template.html.j2")
 
     # Flatten findings for the template
-    all_findings: list[tuple[str, object]] = []
+    all_findings: list[tuple[str, Finding]] = []
     for r in report.results:
         for f in r.findings:
             all_findings.append((r.failure_mode.value, f))
