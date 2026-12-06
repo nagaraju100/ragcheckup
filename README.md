@@ -86,6 +86,16 @@ ragcheckup scan chunks.jsonl --skip hygiene.exact_duplicate
 ragcheckup scan chunks.jsonl --fail-on high --format json --output report.json
 ```
 
+`ragcheckup.yaml` in the current directory is picked up automatically (or pass
+`--config PATH`). It can disable checks, ignore chunk IDs or source globs,
+override a check's severity or thresholds, and map your metadata keys to
+title/source/updated. See the example [`ragcheckup.yaml`](ragcheckup.yaml).
+
+Precedence: `--checks` limits the run and re-enables anything the config
+disables; `--skip` always wins; `--fail-on` and `--k` override the config.
+An unknown check ID in `--checks`, `--skip` or the config is an error (exit 2),
+so a typo can't silently leave a check running.
+
 ## Examples
 
 - [`examples/rag_basics`](examples/rag_basics) — minimal RAG pipeline (chunk, embed, retrieve) to produce an index to scan.

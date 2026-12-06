@@ -7,6 +7,12 @@
 - Terminal report: the Findings column counts every check in a mode (it showed only
   the last check's count). The CLI now uses the shared terminal reporter.
 - `duration_ms` now measures the whole scan (load, index, checks); it was always ~0.
+- `--checks`, `--skip` and `ragcheckup.yaml` (`disable`, `ignore`, per-check
+  `severity` and `numeric_ratio`, `exact.vector_miss_rate` `k`/`sample`,
+  `metadata_keys`, `fail_on`) now take effect. Before, they were parsed and dropped.
+- Unknown check IDs and invalid severities in flags or config exit with code 2.
+- The `updated` metadata key (and keys mapped to it) now counts as freshness
+  metadata for version checks.
 
 ## 0.1.0a0 — unreleased
 - Core engine with 15 checks: tables, context, exact-string, versions, hygiene.

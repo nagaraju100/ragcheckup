@@ -34,12 +34,18 @@ def scan(
     source: str = typer.Argument(..., help="Source to scan: path to JSON/JSONL, or chroma URI."),
     format: str = typer.Option("terminal", "--format", help="Output format: terminal, json, html."),
     output: str | None = typer.Option(None, "--output", "-o", help="Write report to file."),
-    fail_on: str = typer.Option("never", "--fail-on", help="Exit with code 1 if findings at or above this severity."),
+    fail_on: str | None = typer.Option(
+        None, "--fail-on",
+        help="Exit with code 1 if findings at or above this severity (high, medium, low, never). "
+             "Defaults to the config's fail_on, else never.",
+    ),
     config: str | None = typer.Option(None, "--config", "-c", help="Path to config YAML file."),
     checks: str | None = typer.Option(None, "--checks", help="Only run these check IDs (comma-separated)."),
     skip: str | None = typer.Option(None, "--skip", help="Skip these check IDs (comma-separated)."),
     verbose: bool = typer.Option(False, "--verbose", "-v", help="Show all findings, not just top 10."),
-    k: int = typer.Option(5, "--k", help="Number of top results for retrieval checks."),
+    k: int | None = typer.Option(
+        None, "--k", help="Number of top results for retrieval checks (default: config, else 5)."
+    ),
     seed: int = typer.Option(42, "--seed", help="Random seed for reproducible sampling."),
     embed_model: str | None = typer.Option(
         None, "--embed-model", help="Embedding model name (for exact-string check)."
@@ -56,8 +62,19 @@ def scan(
 
     # Load config file (CLI args override config)
     from ragcheckup.config import load_config, merge_cli_config
-    config = load_config(config)
-    fail_on, checked_ids, skipped_ids = merge_cli_config(fail_on, checks, skip, config)
+    try:
+        cfg = load_config(config)
+    except FileNotFoundError:
+        console.print(f"[red]Error: Config file not found: {config}[/red]")
+        sys.exit(2)
+    except ValueError as e:
+        console.print(f"[red]Error: {e}[/red]")
+        sys.exit(2)
+    fail_on, only_checks, skip_checks = merge_cli_config(fail_on, checks, skip, cfg)
+    fail_on = str(fail_on).lower()
+    if fail_on not in ("high", "medium", "low", "never"):
+        console.print(f"[red]Error: Invalid fail_on value '{fail_on}'; use high, medium, low or never.[/red]")
+        sys.exit(2)
 
     try:
         engine = Engine(
@@ -66,9 +83,10 @@ def scan(
             k=k,
             seed=seed,
             fail_on=fail_on,
+            config=cfg,
+            only_checks=only_checks,
+            skip_checks=skip_checks,
         )
-        # Wire config into engine for chunk filtering
-        engine._config = config
         report = engine.run()
     except FileNotFoundError:
         console.print(f"[red]Error: Source not found: {source}[/red]")
