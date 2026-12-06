@@ -35,8 +35,11 @@ def flattened_numeric(chunk: Chunk, ctx: CheckContext) -> list[Finding]:
     ratio = num_count / total_count
     labels = label_density(text, window=2)
 
-    # Flag when numeric_ratio >= 0.4 AND label_density < 0.3 AND at least 12 numeric tokens
-    if ratio >= 0.4 and labels < 0.3 and num_count >= 12:
+    # Flag when numeric_ratio >= threshold (default 0.4, configurable as
+    # checks.table.flattened_numeric.numeric_ratio) AND label_density < 0.3
+    # AND at least 12 numeric tokens
+    threshold = float(ctx.config.get("table.flattened_numeric", {}).get("numeric_ratio", 0.4))
+    if ratio >= threshold and labels < 0.3 and num_count >= 12:
         return [
             Finding(
                 check_id="table.flattened_numeric",
