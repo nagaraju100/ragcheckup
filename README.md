@@ -90,6 +90,10 @@ when expected. Findings use the same severities as `scan`, so `--fail-on` works 
 Expected sources match exactly, case-insensitively, or by unique file name (`returns.md`
 matches `docs/returns.md`). Output formats: terminal, `json`, `html`.
 
+`ragcheckup.yaml` (or `--config`) applies to `coverage` too: `ignore` removes chunks and
+sources before retrieval, `metadata_keys` decides which key holds the source, and `fail_on`
+is the default gate. `--checks`, `--skip` and `disable` select `scan` checks and do not apply.
+
 ## Install extras
 
 ```bash
@@ -116,6 +120,16 @@ ragcheckup scan chunks.jsonl --skip hygiene.exact_duplicate
 # CI gate: exit 1 if high-severity findings
 ragcheckup scan chunks.jsonl --fail-on high --format json --output report.json
 ```
+
+`ragcheckup.yaml` in the current directory is picked up automatically (or pass
+`--config PATH`). It can disable checks, ignore chunk IDs or source globs,
+override a check's severity or thresholds, and map your metadata keys to
+title/source/updated. See the example [`ragcheckup.yaml`](ragcheckup.yaml).
+
+Precedence: `--checks` limits the run and re-enables anything the config
+disables; `--skip` always wins; `--fail-on` and `--k` override the config.
+An unknown check ID in `--checks`, `--skip` or the config is an error (exit 2),
+so a typo can't silently leave a check running.
 
 ## Examples
 

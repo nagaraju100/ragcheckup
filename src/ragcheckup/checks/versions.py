@@ -30,6 +30,13 @@ def _extract_date(chunk: Chunk) -> datetime | str | None:
     if chunk.updated:
         return chunk.updated
 
+    # Canonical "updated" field, filled from metadata_keys.updated
+    updated = chunk.metadata.get("updated")
+    if isinstance(updated, datetime):
+        return updated
+    if isinstance(updated, str) and updated.strip():
+        return updated.strip()
+
     raw = chunk.metadata.get("_raw", {})
     for key in ("date", "version_date", "effective_date", "last_modified"):
         val = raw.get(key) or chunk.metadata.get(key)

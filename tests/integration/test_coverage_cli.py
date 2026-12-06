@@ -86,3 +86,27 @@ def test_coverage_errors(tmp_path: Path) -> None:
     empty = tmp_path / "empty.jsonl"
     empty.write_text("")
     assert runner.invoke(app, ["coverage", str(src), "-q", str(empty)]).exit_code == 2
+
+
+def test_coverage_respects_config_ignore_and_fail_on(tmp_path: Path) -> None:
+    src, q = _write(tmp_path, ["refunds issued", "tents warranty"])
+    cfg = tmp_path / "rc.yaml"
+    cfg.write_text("version: 1\nfail_on: medium\nignore:\n  sources:\n    - cafeteria.md\n")
+    out = tmp_path / "r.json"
+    result = runner.invoke(app, ["coverage", str(src), "-q", str(q), "-c", str(cfg),
+                                 "--format", "json", "-o", str(out)])
+    assert result.exit_code == 0, result.output  # ignored doc is not flagged, so medium gate passes
+    data = json.loads(out.read_text())
+    assert data["document_count"] == 2
+    assert data["zero_coverage"] == []
+
+    cfg.write_text("version: 1\nfail_on: medium\n")
+    result = runner.invoke(app, ["coverage", str(src), "-q", str(q), "-c", str(cfg),
+                                 "--format", "json", "-o", str(out)])
+    assert result.exit_code == 1  # cafeteria.md never retrieved -> medium finding, gate from config
+
+
+def test_coverage_missing_config_file(tmp_path: Path) -> None:
+    src, q = _write(tmp_path, ["anything"])
+    result = runner.invoke(app, ["coverage", str(src), "-q", str(q), "-c", str(tmp_path / "nope.yaml")])
+    assert result.exit_code == 2

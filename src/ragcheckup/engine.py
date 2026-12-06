@@ -16,6 +16,7 @@ from ragcheckup.checks import (
     versions,  # noqa: F401
 )
 from ragcheckup.checks.base import CheckContext, get_checks, list_check_info
+from ragcheckup.config import Config
 from ragcheckup.connectors.base import Connector, parse_uri
 from ragcheckup.connectors.jsonfile import JsonFileConnector
 from ragcheckup.models import (
@@ -29,7 +30,10 @@ from ragcheckup.models import (
     Report,
     Severity,
 )
+from ragcheckup.normalize import build_key_mappings
 from ragcheckup.retrieval.bm25 import BM25Retriever
+
+_SEVERITIES = {s.value for s in Severity}
 
 # Mapping from check module import path -> function name
 _CHECK_MODULES: dict[str, str] = {}
@@ -51,17 +55,33 @@ class Engine:
         self,
         source: str | Path,
         embed_model: str | None = None,
-        k: int = 5,
-        sample: int = 300,
+        k: int | None = None,
+        sample: int | None = None,
         seed: int = 42,
         fail_on: str = "never",
+        config: Config | None = None,
+        only_checks: list[str] | None = None,
+        skip_checks: list[str] | None = None,
     ) -> None:
+        """Create an engine.
+
+        ``config`` carries ragcheckup.yaml settings (disable, ignore,
+        per-check overrides, metadata_keys).  ``only_checks`` and
+        ``skip_checks`` come from ``--checks`` / ``--skip``.  ``k`` and
+        ``sample`` fall back to ``checks.exact.vector_miss_rate`` in the
+        config, then to 5 and 300.
+        """
         self.source = str(source)
         self.embed_model = embed_model
-        self.k = k
-        self.sample = sample
+        self.config = config or Config()
+        self.only_checks = list(only_checks) if only_checks else None
+        self.skip_checks = list(skip_checks) if skip_checks else []
+        exact_cfg = self.config.get_check_overrides("exact.vector_miss_rate")
+        self.k = int(k if k is not None else exact_cfg.get("k", 5))
+        self.sample = int(sample if sample is not None else exact_cfg.get("sample", 300))
         self.seed = seed
         self.fail_on = fail_on
+        self.ignored_chunk_count = 0
         self._connector: Connector | None = None
         self._chunks: list[Chunk] = []
         self._stats: CorpusStats | None = None
@@ -87,7 +107,13 @@ class Engine:
                 f"Supported formats: JSON/JSONL files, Chroma collections."
             )
         chunk_set = self._connector.load()
-        self._chunks = chunk_set.chunks
+        kept = [
+            c for c in chunk_set.chunks
+            if not self.config.should_ignore_chunk(c.id, c.source)
+        ]
+        self.ignored_chunk_count = len(chunk_set.chunks) - len(kept)
+        chunk_set = ChunkSet(chunks=kept, origin=chunk_set.origin)
+        self._chunks = kept
         self._stats = self._compute_stats(self._chunks)
 
         # Build BM25 index for keyword baseline (used by exact-string check)
@@ -112,22 +138,25 @@ class Engine:
     def _create_connector(self, source: str) -> Connector | None:
         """Parse URI and return the appropriate connector."""
         scheme, path, _ = parse_uri(source)
+        key_mappings = build_key_mappings(self.config.metadata_keys)
 
         if scheme == "file":
             p = Path(source)
             if not p.exists():
                 return None
-            return JsonFileConnector(p)
+            return JsonFileConnector(p, key_mappings=key_mappings)
 
         if scheme in ("chroma", "chroma+http"):
             try:
                 from ragcheckup.connectors.chroma import ChromaConnector
                 if scheme == "chroma+http":
-                    return ChromaConnector(collection_name=path, http_url=source)
+                    return ChromaConnector(collection_name=path, http_url=source, key_mappings=key_mappings)
                 # Local: "persist/dir/collection" -> ("persist/dir", "collection");
                 # a bare "collection" uses Chroma's default persist directory.
                 persist_dir, _, collection = path.rpartition("/")
-                return ChromaConnector(persist_dir=persist_dir or None, collection_name=collection)
+                return ChromaConnector(
+                    persist_dir=persist_dir or None, collection_name=collection, key_mappings=key_mappings,
+                )
             except ImportError:
                 print("Warning: chromadb not installed. Install with: pip install 'ragcheckup[chroma]'")
                 return None
@@ -170,19 +199,68 @@ class Engine:
             word_count_max=max(word_counts),
         )
 
+    def validate_settings(self) -> None:
+        """Raise ``ValueError`` for unknown check IDs or bad severity overrides.
+
+        A typo in ``--skip`` or ``disable`` would otherwise silently run the
+        check the user meant to turn off.
+        """
+        known = set(get_checks())
+
+        def _check_ids(ids: list[str], where: str) -> None:
+            unknown = sorted(set(ids) - known)
+            if unknown:
+                raise ValueError(
+                    f"Unknown check ID(s) in {where}: {', '.join(unknown)}. "
+                    f"Run 'ragcheckup checks' to list valid IDs."
+                )
+
+        _check_ids(self.only_checks or [], "--checks")
+        _check_ids(self.skip_checks, "--skip")
+        _check_ids(self.config.disable, "config 'disable'")
+        overrides = self.config.checks
+        _check_ids(list(overrides), "config 'checks'")
+        for check_id, settings in overrides.items():
+            sev = settings.get("severity")
+            if sev is not None and str(sev).lower() not in _SEVERITIES:
+                raise ValueError(
+                    f"Invalid severity {sev!r} for {check_id} in config; "
+                    f"use one of: high, medium, low."
+                )
+
+    def selected_check_ids(self) -> list[str]:
+        """Return the IDs of checks that will run, in execution order.
+
+        ``--checks`` limits the set (and re-enables anything the config
+        disables); otherwise every check runs except those in the config's
+        ``disable`` list.  ``--skip`` is always removed last.
+        """
+        self.validate_settings()
+        all_ids = sorted(get_checks())
+        if self.only_checks:
+            wanted = set(self.only_checks)
+        else:
+            wanted = set(all_ids) - set(self.config.disable)
+        wanted -= set(self.skip_checks)
+        return [cid for cid in all_ids if cid in wanted]
+
     def run_checks(self) -> list[CheckResult]:
-        """Run all checks and return results."""
+        """Run the selected checks and return results."""
+        selected = self.selected_check_ids()
         if not self._chunks:
             self.load()
 
         _check_registry = get_checks()
+        overrides = self.config.checks
         ctx = CheckContext(
             stats=self._stats,
+            config=overrides,
             seed=self.seed,
         )
 
         results: list[CheckResult] = []
-        for check_id, (fn, meta) in sorted(_check_registry.items()):
+        for check_id in selected:
+            fn, meta = _check_registry[check_id]
             scope = meta["scope"]
             failure_mode = FailureMode(meta["failure_mode"])
 
@@ -233,6 +311,12 @@ class Engine:
                     findings=[],
                     summary={"error": str(e)},
                 )
+
+            sev = overrides.get(check_id, {}).get("severity")
+            if sev is not None:
+                severity = Severity(str(sev).lower())
+                for finding in result.findings:
+                    finding.severity = severity
 
             results.append(result)
 
@@ -300,6 +384,7 @@ class Engine:
 
     def run(self) -> Report:
         """Execute a full scan: load, check, report."""
+        self.validate_settings()
         self.load()
         results = self.run_checks()
         return self.build_report(results)

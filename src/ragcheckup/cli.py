@@ -41,12 +41,18 @@ def scan(
     source: str = typer.Argument(..., help="Source to scan: path to JSON/JSONL, or chroma URI."),
     format: str = typer.Option("terminal", "--format", help="Output format: terminal, json, html."),
     output: str | None = typer.Option(None, "--output", "-o", help="Write report to file."),
-    fail_on: str = typer.Option("never", "--fail-on", help="Exit with code 1 if findings at or above this severity."),
+    fail_on: str | None = typer.Option(
+        None, "--fail-on",
+        help="Exit with code 1 if findings at or above this severity (high, medium, low, never). "
+             "Defaults to the config's fail_on, else never.",
+    ),
     config: str | None = typer.Option(None, "--config", "-c", help="Path to config YAML file."),
     checks: str | None = typer.Option(None, "--checks", help="Only run these check IDs (comma-separated)."),
     skip: str | None = typer.Option(None, "--skip", help="Skip these check IDs (comma-separated)."),
     verbose: bool = typer.Option(False, "--verbose", "-v", help="Show all findings, not just top 10."),
-    k: int = typer.Option(5, "--k", help="Number of top results for retrieval checks."),
+    k: int | None = typer.Option(
+        None, "--k", help="Number of top results for retrieval checks (default: config, else 5)."
+    ),
     seed: int = typer.Option(42, "--seed", help="Random seed for reproducible sampling."),
     embed_model: str | None = typer.Option(
         None, "--embed-model", help="Embedding model name (for exact-string check)."
@@ -63,8 +69,19 @@ def scan(
 
     # Load config file (CLI args override config)
     from ragcheckup.config import load_config, merge_cli_config
-    cfg = load_config(config)
-    fail_on, checked_ids, skipped_ids = merge_cli_config(fail_on, checks, skip, cfg)
+    try:
+        cfg = load_config(config)
+    except FileNotFoundError:
+        console.print(f"[red]Error: Config file not found: {config}[/red]")
+        sys.exit(2)
+    except ValueError as e:
+        console.print(f"[red]Error: {e}[/red]")
+        sys.exit(2)
+    fail_on, only_checks, skip_checks = merge_cli_config(fail_on, checks, skip, cfg)
+    fail_on = str(fail_on).lower()
+    if fail_on not in ("high", "medium", "low", "never"):
+        console.print(f"[red]Error: Invalid fail_on value '{fail_on}'; use high, medium, low or never.[/red]")
+        sys.exit(2)
 
     try:
         engine = Engine(
@@ -73,6 +90,9 @@ def scan(
             k=k,
             seed=seed,
             fail_on=fail_on,
+            config=cfg,
+            only_checks=only_checks,
+            skip_checks=skip_checks,
         )
         report = engine.run()
     except FileNotFoundError:
@@ -116,10 +136,21 @@ def coverage(
     format: str = typer.Option("terminal", "--format", help="Output format: terminal, json, html."),
     output: str | None = typer.Option(None, "--output", "-o", help="Write report to file."),
     fail_on: str = typer.Option("never", "--fail-on", help="Exit with code 1 if findings at or above this severity."),
+    config: str | None = typer.Option(
+        None, "--config", "-c",
+        help="Config YAML (default: ./ragcheckup.yaml). Applies ignore, metadata_keys and fail_on.",
+    ),
     verbose: bool = typer.Option(False, "--verbose", "-v", help="Show every document and finding."),
 ) -> None:
-    """Flag documents that no eval question ever retrieves (coverage by source)."""
+    """Flag documents that no eval question ever retrieves (coverage by source).
+
+    ragcheckup.yaml applies here as in ``scan``: ``ignore`` drops chunks and
+    sources before retrieval, ``metadata_keys`` maps the source key, and
+    ``fail_on`` is used when ``--fail-on`` is not given. Check selection
+    (``--checks``, ``--skip``, ``disable``) is a ``scan`` concept and does not apply.
+    """
     from ragcheckup import __version__
+    from ragcheckup.config import load_config
     from ragcheckup.coverage import (
         RETRIEVERS,
         bm25_search,
@@ -131,6 +162,20 @@ def coverage(
     from ragcheckup.engine import Engine
     from ragcheckup.retrieval.bm25 import BM25Retriever
     from ragcheckup.textutil import search_terms
+
+    try:
+        cfg = load_config(config)
+    except FileNotFoundError:
+        console.print(f"[red]Error: Config file not found: {config}[/red]")
+        sys.exit(2)
+    except ValueError as e:
+        console.print(f"[red]Error: {e}[/red]")
+        sys.exit(2)
+    if fail_on == "never":
+        fail_on = str(cfg.fail_on).lower()
+    if fail_on not in ("high", "medium", "low", "never"):
+        console.print(f"[red]Error: Invalid fail_on value '{fail_on}'; use high, medium, low or never.[/red]")
+        sys.exit(2)
 
     if retriever not in RETRIEVERS:
         console.print(f"[red]Error: --retriever must be one of {', '.join(RETRIEVERS)}[/red]")
@@ -155,7 +200,9 @@ def coverage(
 
     try:
         # Only build the embedding index when it will be used.
-        engine = Engine(source=source, embed_model=embed_model if retriever != "bm25" else None, k=k)
+        engine = Engine(
+            source=source, embed_model=embed_model if retriever != "bm25" else None, k=k, config=cfg,
+        )
         engine.load()
         chunks = engine.chunks
 

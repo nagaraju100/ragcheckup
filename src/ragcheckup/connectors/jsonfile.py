@@ -14,8 +14,9 @@ from ragcheckup.normalize import normalize_metadata
 class JsonFileConnector(Connector):
     """Load chunks from a JSON list or JSONL file."""
 
-    def __init__(self, path: str | Path) -> None:
+    def __init__(self, path: str | Path, key_mappings: dict[str, list[str]] | None = None) -> None:
         self.path = Path(path)
+        self.key_mappings = key_mappings
 
     def load(self) -> ChunkSet:
         text = self.path.read_text(encoding="utf-8")
@@ -47,10 +48,9 @@ class JsonFileConnector(Connector):
     def _to_chunk(self, item: dict[str, Any]) -> Chunk:
         """Convert a dict from a chunk export to a normalized Chunk."""
         metadata = item.get("metadata", {})
-        if isinstance(metadata, dict) and "_raw" not in metadata:
-            metadata = normalize_metadata(metadata)
-        else:
-            metadata = normalize_metadata(item.get("metadata", {}))
+        if not isinstance(metadata, dict):
+            metadata = {}
+        metadata = normalize_metadata(metadata, self.key_mappings)
 
         # Handle alternative text keys
         text = item.get("text") or item.get("page_content") or item.get("content") or ""
@@ -77,7 +77,7 @@ class JsonFileConnector(Connector):
     def _chunk_to_chunk(self, item: dict[str, Any]) -> Chunk:
         """Convert a corpus-built JSONL chunk (source in metadata) to a Chunk."""
         metadata = item.get("metadata", {})
-        metadata = normalize_metadata(metadata)
+        metadata = normalize_metadata(metadata, self.key_mappings)
 
         text = item.get("text") or item.get("page_content") or item.get("content") or ""
 
