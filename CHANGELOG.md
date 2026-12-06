@@ -7,6 +7,12 @@
   reports; `--fail-on` CI gate (#1).
 - Sample eval questions for the planted corpus: `corpus/evals.jsonl`.
 - `BM25Retriever` accepts an optional `tokenizer`; the default (whitespace split) is unchanged.
+- Scores: a failure mode with no findings now scores 100 (was 0), and scores are
+  relative to corpus size. Each flagged chunk counts once at its worst severity;
+  corpus-wide findings take a fixed penalty (high 20, medium 10, low 0).
+- Terminal report: the Findings column counts every check in a mode (it showed only
+  the last check's count). The CLI now uses the shared terminal reporter.
+- `duration_ms` now measures the whole scan (load, index, checks); it was always ~0.
 - `--checks`, `--skip` and `ragcheckup.yaml` (`disable`, `ignore`, per-check
   `severity` and `numeric_ratio`, `exact.vector_miss_rate` `k`/`sample`,
   `metadata_keys`, `fail_on`) now take effect. Before, they were parsed and dropped.

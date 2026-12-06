@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -42,6 +43,66 @@ _CHECK_MODULES: dict[str, str] = {}
 def register_module(module_path: str, fn_name: str) -> None:
     """Register a check function by module path and name (for engine dispatch)."""
     _CHECK_MODULES[fn_name] = module_path
+
+
+# ---------------------------------------------------------------------------
+# Scoring
+# ---------------------------------------------------------------------------
+
+# Weight of one affected chunk, by the worst severity flagged on it.
+SEVERITY_WEIGHT: dict[Severity, float] = {
+    Severity.HIGH: 1.0,
+    Severity.MEDIUM: 0.5,
+    Severity.LOW: 0.1,
+}
+
+# Points taken off for a corpus-wide finding (one that names no chunks, such
+# as a high vector miss rate). Low corpus-wide findings are advisory notes
+# (for example "pass --embed-model to measure this") and cost nothing.
+CORPUS_FINDING_PENALTY: dict[Severity, int] = {
+    Severity.HIGH: 20,
+    Severity.MEDIUM: 10,
+    Severity.LOW: 0,
+}
+
+_SEVERITY_RANK = {Severity.LOW: 0, Severity.MEDIUM: 1, Severity.HIGH: 2}
+
+
+def compute_scores(results: list[CheckResult], total_chunks: int) -> dict[str, int]:
+    """Score each failure mode from 0 to 100 (higher is better).
+
+    * A mode with no findings scores 100.
+    * Chunk-level findings: each affected chunk counts once, at the worst
+      severity any check in that mode gave it, and the weighted count is
+      divided by the size of the whole corpus. So 5 flagged chunks out of
+      1,000 cost far less than 5 out of 10.
+    * Corpus-wide findings (no chunk ids) take off a fixed penalty each.
+    """
+    findings_by_mode: dict[str, list[Finding]] = {m.value: [] for m in FailureMode}
+    for result in results:
+        findings_by_mode[result.failure_mode.value].extend(result.findings)
+
+    scores: dict[str, int] = {}
+    for mode, findings in findings_by_mode.items():
+        worst: dict[str, Severity] = {}
+        penalty = 0
+        for f in findings:
+            if not f.chunk_ids:
+                penalty += CORPUS_FINDING_PENALTY[f.severity]
+                continue
+            for cid in f.chunk_ids:
+                prev = worst.get(cid)
+                if prev is None or _SEVERITY_RANK[f.severity] > _SEVERITY_RANK[prev]:
+                    worst[cid] = f.severity
+
+        # Never divide by less than the number of distinct chunks flagged,
+        # in case a caller passes a stale or zero corpus size.
+        denominator = max(total_chunks, len(worst), 1)
+        weighted = sum(SEVERITY_WEIGHT[s] for s in worst.values())
+        score = 100 * (1 - weighted / denominator) - penalty
+        scores[mode] = int(min(100, max(0, round(score))))
+
+    return scores
 
 
 # ---------------------------------------------------------------------------
@@ -87,6 +148,8 @@ class Engine:
         self._stats: CorpusStats | None = None
         self._bm25: BM25Retriever | None = None
         self._embedding_retriever: Any | None = None
+        self._started_at: datetime | None = None
+        self._scan_t0: float | None = None
 
     @property
     def chunks(self) -> list[Chunk]:
@@ -100,6 +163,8 @@ class Engine:
 
     def load(self) -> ChunkSet:
         """Load chunks from the source using the appropriate connector."""
+        self._started_at = datetime.now()
+        self._scan_t0 = time.perf_counter()
         self._connector = self._create_connector(self.source)
         if self._connector is None:
             raise FileNotFoundError(
@@ -326,56 +391,25 @@ class Engine:
         self,
         results: list[CheckResult],
     ) -> Report:
-        """Build and return a final Report object."""
-        started_at = datetime.now()
-        import time
-        start = time.time()
+        """Build and return a final Report object.
 
-        # Compute scores by failure mode
-        score_by_mode: dict[str, int] = {}
-        mode_findings: dict[str, list[Finding]] = {
-            "tables": [],
-            "context": [],
-            "exact": [],
-            "versions": [],
-            "hygiene": [],
-        }
+        ``duration_ms`` covers the whole scan: from the start of :meth:`load`
+        (loading, indexing, running checks) to the end of this call.
+        """
+        total_chunks = self._stats.total_chunks if self._stats else 0
+        score_by_mode = compute_scores(results, total_chunks)
 
-        for result in results:
-            mode_str = result.failure_mode.value
-            mode_findings[mode_str].extend(result.findings)
-
-        for mode_str, findings in mode_findings.items():
-            if not findings:
-                score_by_mode[mode_str] = 0  # 0 if no findings
-                continue
-
-            # Weighted affected share: high=1.0, medium=0.5, low=0.1
-            weighted = 0.0
-            total = 0
-            seen_chunks: set[str] = set()
-
-            for f in findings:
-                for cid in f.chunk_ids:
-                    if cid not in seen_chunks:
-                        seen_chunks.add(cid)
-                        total += 1
-                        if f.severity == Severity.HIGH:
-                            weighted += 1.0
-                        elif f.severity == Severity.MEDIUM:
-                            weighted += 0.5
-                        else:
-                            weighted += 0.1
-
-            score = max(0, round(100 * (1 - weighted / max(total, 1))))
-            score_by_mode[mode_str] = score
-
-        elapsed_ms = int((time.time() - start) * 1000)
+        if self._scan_t0 is not None and self._started_at is not None:
+            started_at = self._started_at
+            elapsed_ms = int((time.perf_counter() - self._scan_t0) * 1000)
+        else:  # build_report called without load(): nothing was timed
+            started_at = datetime.now()
+            elapsed_ms = 0
 
         return Report(
             tool_version="ragcheckup " + __import__("ragcheckup").__version__,
             origin=self.source,
-            chunk_count=self._stats.total_chunks if self._stats else 0,
+            chunk_count=total_chunks,
             started_at=started_at,
             duration_ms=elapsed_ms,
             results=results,

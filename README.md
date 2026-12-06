@@ -54,6 +54,14 @@ ragcheckup checks
 | **Versions** | Is the system serving the latest content? (missing date/version metadata, stale content mixed with new, duplicate files with conflicting dates) |
 | **Hygiene** | Is the index clean? (empty chunks, duplicate chunks wasting space, PDF extraction noise like repeated headers) |
 
+### How scores are computed
+
+Each failure mode gets a score from 0 to 100 (higher is better):
+
+- A mode with no findings scores **100**.
+- Every chunk flagged in a mode counts once, at the worst severity any check gave it (high = 1.0, medium = 0.5, low = 0.1). The weighted total is divided by the number of chunks in the whole corpus, so 5 bad chunks out of 1,000 cost far less than 5 out of 10.
+- A corpus-wide finding (one that names no chunks, such as a high vector miss rate) takes off 20 points if high and 10 if medium. Low corpus-wide findings are advisory and cost nothing.
+
 ## Coverage by source
 
 `ragcheckup coverage` runs your eval questions through a retriever and counts how often each
