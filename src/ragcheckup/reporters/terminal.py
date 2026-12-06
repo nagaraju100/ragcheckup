@@ -28,12 +28,10 @@ def print_terminal_report(report, verbose: bool = False) -> None:
     score_table.add_column("Score", justify="right", style="green")
     score_table.add_column("Findings", justify="right")
 
+    counts = count_findings_by_mode(report)
     for mode in ["tables", "context", "exact", "versions", "hygiene"]:
         score = report.score_by_failure_mode.get(mode, 0)
-        finding_count = 0
-        for r in report.results:
-            if r.failure_mode.value == mode:
-                finding_count = len(r.findings)
+        finding_count = counts.get(mode, 0)
         score_table.add_row(mode, str(score), str(finding_count))
 
     console.print(score_table)
@@ -71,6 +69,15 @@ def print_terminal_report(report, verbose: bool = False) -> None:
                 console.print(f"    Chunks: {', '.join(f.chunk_ids[:5])}"
                               f"{'...' if len(f.chunk_ids) > 5 else ''}")
         console.print()
+
+
+def count_findings_by_mode(report) -> dict[str, int]:
+    """Total findings per failure mode, summed over every check in that mode."""
+    counts: dict[str, int] = {}
+    for r in report.results:
+        mode = r.failure_mode.value
+        counts[mode] = counts.get(mode, 0) + len(r.findings)
+    return counts
 
 
 def _all_findings_with_mode(report) -> list:
